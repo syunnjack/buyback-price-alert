@@ -8,7 +8,7 @@ Recommended repository name: `buyback-price-alert`
 
 ## Domain candidates
 
-First candidate: `buybackalert.jp`
+Confirmed domain: `buybackalert.jp`
 
 Other candidates:
 
