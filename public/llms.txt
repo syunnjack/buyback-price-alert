@@ -1,0 +1,7 @@
+# Buyback Price Alert
+
+スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。
+
+Notification channels: LINE, X, email, Slack
+Revenue: 買取送客, 査定リード, EC affiliate, 有料ウォッチ, 広告
+Primary categories: スマホ, ゲーム, フィギュア, ブランド, 査定
