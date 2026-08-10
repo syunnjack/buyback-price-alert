@@ -1,211 +1,176 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import './App.css'
+import data from './data/catalog.json'
+import { BarcodeScanner } from './BarcodeScanner'
 
 const saveKey = 'buyback-price-alert.saved'
-const postKey = 'buyback-price-alert.posts'
-const alerts = [
-  {
-    "id": "buyback-price-alert-1",
-    "title": "スマホ alert seed 1",
-    "area": "名古屋",
-    "category": "スマホ",
-    "score": 95,
-    "summary": "スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。 スマホの条件一致時に通知し、保存、送客、課金へつなげます。",
-    "channels": [
-      "LINE",
-      "X"
-    ],
-    "tags": [
-      "スマホ",
-      "通知",
-      "UGC",
-      "収益導線"
-    ],
-    "revenue": "買取送客"
-  },
-  {
-    "id": "buyback-price-alert-2",
-    "title": "ゲーム alert seed 2",
-    "area": "東京",
-    "category": "ゲーム",
-    "score": 92,
-    "summary": "スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。 ゲームの条件一致時に通知し、保存、送客、課金へつなげます。",
-    "channels": [
-      "LINE",
-      "X",
-      "メール"
-    ],
-    "tags": [
-      "ゲーム",
-      "通知",
-      "UGC",
-      "収益導線"
-    ],
-    "revenue": "査定リード"
-  },
-  {
-    "id": "buyback-price-alert-3",
-    "title": "フィギュア alert seed 3",
-    "area": "大阪",
-    "category": "フィギュア",
-    "score": 89,
-    "summary": "スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。 フィギュアの条件一致時に通知し、保存、送客、課金へつなげます。",
-    "channels": [
-      "LINE",
-      "X",
-      "メール",
-      "Slack"
-    ],
-    "tags": [
-      "フィギュア",
-      "通知",
-      "UGC",
-      "収益導線"
-    ],
-    "revenue": "EC affiliate"
-  },
-  {
-    "id": "buyback-price-alert-4",
-    "title": "ブランド alert seed 4",
-    "area": "静岡",
-    "category": "ブランド",
-    "score": 86,
-    "summary": "スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。 ブランドの条件一致時に通知し、保存、送客、課金へつなげます。",
-    "channels": [
-      "LINE",
-      "X"
-    ],
-    "tags": [
-      "ブランド",
-      "通知",
-      "UGC",
-      "収益導線"
-    ],
-    "revenue": "有料ウォッチ"
-  }
-]
-const revenuePlans = [
-  "買取送客",
-  "査定リード",
-  "EC affiliate",
-  "有料ウォッチ",
-  "広告"
-]
-const channels = [
-  "LINE",
-  "X",
-  "メール",
-  "Slack"
-]
-const faqs = [
-  ['通知からどう収益化しますか？', '無料通知で接点を作り、条件一致時に予約、掲載、クーポン、有料通知、スポンサー枠へ誘導します。'],
-  ['LINE・X・メール・Slackの使い分けは？', 'LINEは個人の即時通知、Xは拡散、メールは週次まとめ、Slackは店舗や法人運用向けです。'],
-  ['SEO/AIO/LLMOの狙いは？', '地域名、カテゴリ、条件、通知、口コミ、FAQを組み合わせたロングテールページを作ります。'],
-]
+const { generatedAt, genres, items } = data
 
-function readArray(key) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? [] } catch { return [] }
+const yen = (value) => `${Number(value).toLocaleString('ja-JP')}円`
+
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(saveKey)) ?? [] } catch { return [] }
 }
 
 function App() {
-  const [query, setQuery] = useState('名古屋')
-  const [category, setCategory] = useState('すべて')
-  const [saved, setSaved] = useState(() => readArray(saveKey))
-  const [posts, setPosts] = useState(() => readArray(postKey))
-  const [form, setForm] = useState({ title: '', channel: 'LINE', memo: '' })
-  const categories = ['すべて', ...new Set(alerts.map((item) => item.category))]
+  const [genre, setGenre] = useState('all')
+  const [keyword, setKeyword] = useState('')
+  const [minSellers, setMinSellers] = useState(3)
+  const [saved, setSaved] = useState([])
+  const [savedLoaded, setSavedLoaded] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [scanMessage, setScanMessage] = useState('')
+  const resultRef = useRef(null)
 
-  const filtered = useMemo(() => alerts.filter((item) => {
-    const text = [item.title, item.area, item.category, item.summary, item.channels.join(' '), item.tags.join(' ')].join(' ')
-    return text.includes(query) && (category === 'すべて' || item.category === category)
-  }), [query, category])
+  useEffect(() => {
+    setSaved(readSaved())
+    setSavedLoaded(true)
+  }, [])
 
-  function toggleSave(id) {
-    const next = saved.includes(id) ? saved.filter((item) => item !== id) : [...saved, id]
-    setSaved(next)
-    localStorage.setItem(saveKey, JSON.stringify(next))
+  useEffect(() => {
+    if (!savedLoaded) return
+    try { localStorage.setItem(saveKey, JSON.stringify(saved)) } catch { /* 保存できなくても検索は続く */ }
+  }, [saved, savedLoaded])
+
+  const filtered = useMemo(() => {
+    const query = keyword.trim().toLowerCase()
+    return items
+      .filter((item) => genre === 'all' || item.genre === genre)
+      .filter((item) => item.sellerCount >= minSellers)
+      .filter((item) => !query || item.title.toLowerCase().includes(query) || item.jan.includes(query))
+  }, [genre, keyword, minSellers])
+
+  function handleScan(code) {
+    setScanning(false)
+    setKeyword(code)
+    const hit = items.find((item) => item.jan === code)
+    if (hit) {
+      setGenre('all')
+      setScanMessage(`${code} → ${hit.title}`)
+      resultRef.current?.scrollIntoView({ behavior: 'smooth' })
+    } else {
+      setScanMessage(`${code} はカタログに未収録です。下のリンクから各モールの検索結果を直接確認できます。`)
+    }
   }
 
-  function addPost(event) {
-    event.preventDefault()
-    if (!form.title.trim() || !form.memo.trim()) return
-    const next = [{ ...form, id: crypto.randomUUID(), date: new Date().toLocaleDateString('ja-JP') }, ...posts]
-    setPosts(next)
-    localStorage.setItem(postKey, JSON.stringify(next))
-    setForm({ title: '', channel: 'LINE', memo: '' })
+  const toggleSaved = (jan) => {
+    setSaved((current) => current.includes(jan) ? current.filter((item) => item !== jan) : [...current, jan])
   }
+
+  const scannedUnknown = scanMessage && !items.some((item) => item.jan === keyword.trim())
 
   return (
     <main className="app-shell">
       <section className="hero">
         <div>
-          <p className="eyebrow">中古品・買取価格アラート</p>
-          <h1>Buyback Price Alert</h1>
-          <p className="lead">スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。</p>
+          <span className="brand">BuybackAlert</span>
+          <h1>同じ商品なのに、店によっていくら違うのか。</h1>
+          <p>
+            JANコードが同じ商品について、Yahoo!ショッピングに出品している全店舗の価格を集計し、
+            最安値と中央値の差が大きい順に並べています。新品と中古の最安値も分けて表示します。
+          </p>
         </div>
-        <aside className="hero-panel">
-          <span>buybackalert.jp / buyback-price-alert</span>
-          <strong>通知の瞬間に、予約・掲載・クーポン・有料導線へつなげる。</strong>
-          <p>LINE、X、メール、Slackを入口に、UGCで鮮度を作りながら収益導線を太くします。</p>
+        <aside className="answer-box">
+          <span>掲載状況</span>
+          <strong>{items.length.toLocaleString('ja-JP')}商品 / {genres.length}ジャンル</strong>
+          <p>{generatedAt} 時点の価格です。仕入れ前に必ず各サイトで最新価格を確認してください。</p>
         </aside>
       </section>
-      <section className="controls" aria-label="検索条件">
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="地域・カテゴリ・通知条件で検索" />
-        <select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select>
+
+      <section className="scan-panel">
+        <div>
+          <h2>バーコードで調べる</h2>
+          <p>商品のJANコード（またはISBN）をカメラで読み取り、カタログ内を検索します。</p>
+        </div>
+        <button type="button" className="scan-button" onClick={() => { setScanning((value) => !value); setScanMessage('') }}>
+          {scanning ? 'カメラを閉じる' : 'カメラを起動する'}
+        </button>
       </section>
-      <section className="metrics">
-        <article><span>Alert seeds</span><strong>{alerts.length}</strong></article>
-        <article><span>Channels</span><strong>{channels.length}</strong></article>
-        <article><span>Saved</span><strong>{saved.length}</strong></article>
-        <article><span>UGC</span><strong>{posts.length}</strong></article>
+
+      {scanning && <BarcodeScanner onDetected={handleScan} onError={(message) => setScanMessage(message)} />}
+      {scanMessage && <p className="scan-message">{scanMessage}</p>}
+      {scannedUnknown && /^\d{8}$|^\d{13}$/.test(keyword.trim()) && (
+        <div className="fallback-links">
+          <a href={`https://shopping.yahoo.co.jp/search?p=${keyword.trim()}`} target="_blank" rel="noreferrer">Yahoo!ショッピングで検索</a>
+          <a href={`https://search.rakuten.co.jp/search/mall/${keyword.trim()}/`} target="_blank" rel="noreferrer">楽天市場で検索</a>
+          <a href={`https://www.amazon.co.jp/s?k=${keyword.trim()}`} target="_blank" rel="noreferrer">Amazonで検索</a>
+        </div>
+      )}
+
+      <section className="search-panel">
+        <input
+          type="text"
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
+          placeholder="商品名またはJANコードで絞り込む"
+          aria-label="商品名またはJANコード"
+        />
+        <select value={genre} onChange={(event) => setGenre(event.target.value)} aria-label="ジャンル">
+          <option value="all">すべてのジャンル（{items.length}）</option>
+          {genres.map((item) => <option key={item.key} value={item.key}>{item.label}（{item.count}）</option>)}
+        </select>
+        <label className="range-field">
+          <span>出品者{minSellers}店舗以上</span>
+          <input type="range" min="3" max="15" value={minSellers} onChange={(event) => setMinSellers(Number(event.target.value))} />
+        </label>
       </section>
-      <section className="alert-grid">
-        {filtered.map((alert) => (
-          <article className="alert-card" key={alert.id}>
-            <div className="card-top"><span>{alert.area} / {alert.category}</span><b>{alert.score}</b></div>
-            <h2>{alert.title}</h2>
-            <p>{alert.summary}</p>
-            <div className="tag-row">{alert.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
-            <div className="channel-row">{alert.channels.map((channel) => <span key={channel}>{channel}</span>)}</div>
-            <p className="revenue">収益導線: {alert.revenue}</p>
-            <button type="button" onClick={() => toggleSave(alert.id)}>{saved.includes(alert.id) ? '保存済み' : '通知導線に保存'}</button>
+
+      <section className="summary-grid">
+        <article><span>該当商品</span><strong>{filtered.length}</strong><p>条件に合う商品</p></article>
+        <article><span>保存した商品</span><strong>{saved.length}</strong><p>比較用にブラウザへ保存</p></article>
+        <article><span>最大価格差</span><strong>{filtered.length ? `${Math.round(filtered[0].spreadRatio * 100)}%` : '—'}</strong><p>最安と中央値の差</p></article>
+      </section>
+
+      <section className="content-grid" ref={resultRef}>
+        {filtered.slice(0, 60).map((item) => (
+          <article className="card" key={item.jan}>
+            <div className="card-topline">
+              <span>{genres.find((genreItem) => genreItem.key === item.genre)?.label ?? item.categoryName}</span>
+              <span className="spread-badge">価格差 {Math.round(item.spreadRatio * 100)}%</span>
+            </div>
+            {item.image && <img className="card-image" src={item.image} alt="" loading="lazy" />}
+            <h2>{item.title}</h2>
+            <div className="price-rows">
+              <div><span>実質最安</span><strong>{yen(item.lowest)}</strong></div>
+              <div><span>中央値</span><strong>{yen(item.median)}</strong></div>
+              <div><span>最高</span><strong>{yen(item.highest)}</strong></div>
+            </div>
+            <div className="tag-row">
+              <span>{item.sellerCount}店舗</span>
+              {item.lowestNew && <span>新品最安 {yen(item.lowestNew)}</span>}
+              {item.lowestUsed && <span>中古最安 {yen(item.lowestUsed)}</span>}
+            </div>
+            <div className="card-actions">
+              <a className="primary-link" href={`/item/${item.jan}/`}>店舗別の価格を見る</a>
+              <button type="button" onClick={() => toggleSaved(item.jan)}>
+                {saved.includes(item.jan) ? '保存済み' : '保存'}
+              </button>
+            </div>
           </article>
         ))}
+        {!filtered.length && <p className="empty-text">条件に合う商品がありません。ジャンルや出品者数の条件を緩めてください。</p>}
       </section>
-      <section className="split">
-        <div className="panel">
-          <h2>技術選定</h2>
-          <article><b>Frontend</b><p>Vite + React 19。静的MVPとして軽く、GitHub Pagesへ展開しやすい構成です。</p></article>
-          <article><b>通知連携</b><p>初期はUI設計、次段階でLINE Messaging API、X API、SendGrid/Mailgun、Slack Incoming Webhooksを接続します。</p></article>
-          <article><b>Data</b><p>MVPは静的seed + localStorage。運用時はSupabaseまたはCloudflare D1へ移行します。</p></article>
-          <article><b>収益ルート</b><p>{revenuePlans.join(' / ')}</p></article>
-        </div>
-        <div className="panel">
-          <h2>UGC・通知リクエスト</h2>
-          <p>現地確認、在庫、空席、価格、閉店、口コミ、通知希望条件を集めて、鮮度と検索ページを増やします。</p>
-          <form className="ugc-form" onSubmit={addPost}>
-            <input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="通知リクエスト名" />
-            <input value={form.channel} onChange={(event) => setForm({ ...form, channel: event.target.value })} placeholder="LINE / X / メール / Slack" />
-            <input value={form.memo} onChange={(event) => setForm({ ...form, memo: event.target.value })} placeholder="条件・口コミ・現地メモ" />
-            <button>投稿</button>
-          </form>
-          <div className="post-list">
-            {posts.length === 0 && <p className="empty">公開後は通知希望とUGCで鮮度を作ります。</p>}
-            {posts.map((post) => <article key={post.id}><b>{post.title}</b><p>{post.memo}</p><small>{post.channel} / {post.date}</small></article>)}
-          </div>
-        </div>
-      </section>
+
       <section className="seo-section">
-        <h2>SEO / AIO / LLMO</h2>
-        <div className="seo-grid">
-          <article><b>地域ページ</b><p>地域名、駅名、施設名ごとに通知ニーズを拾います。</p></article>
-          <article><b>条件ページ</b><p>空き、値下げ、閉店、在庫、混雑、期限など行動直前の検索を狙います。</p></article>
-          <article><b>法人ページ</b><p>掲載、スポンサー、Slack通知、レポート、SaaS契約へつなげます。</p></article>
+        <div className="answer-box">
+          <h2>BuybackAlertは、同一JANの商品を出品者ごとに比較し、価格差が大きい順に並べるサイトです。</h2>
+          <p>本・DVD・CD・ゲーム・トレーディングカード・フィギュア・プレミアグッズを扱っています。</p>
         </div>
-      </section>
-      <section className="faq-section">
-        <h2>FAQ</h2>
-        <div className="faq-grid">{faqs.map(([q, a]) => <article key={q}><h3>{q}</h3><p>{a}</p></article>)}</div>
+        <div className="source-note">
+          <h2>数字の意味と、扱っていない情報</h2>
+          <ul>
+            <li>価格・出品者名・在庫・新品中古の別は Yahoo!ショッピング（Yahoo!デベロッパーネットワーク）から取得しています。一部商品は楽天ブックスの価格も併記しています。</li>
+            <li><strong>ここに出ている「価格差」は、同じ商品を出している店舗間の販売価格の差です。買取価格や確定利益ではありません。</strong>仕入れの候補を絞るための指標としてお使いください。</li>
+            <li>「実質最安」は、同じJANに数量違い（1個売りとまとめ売り）や状態の悪い出品が混ざることがあるため、最も安い1割を除いた価格です。極端な外れ値でランキングが決まらないようにしています。中央値の10倍を超える出品がある商品は、数量違いの可能性が高いため掲載していません。</li>
+            <li>Amazon、楽天市場、メルカリ、ヤフオクの価格は含まれていません。これらは公開APIが無いか、利用に別途審査が必要なためです。</li>
+            <li>中古価格は Yahoo!ショッピングに出店している中古販売店の出品分です。実店舗のみの買取業者の価格は含みません。</li>
+            <li>価格は取得時点のもので、変動します。仕入れ前に必ず各サイトで最新の価格と在庫を確認してください。</li>
+          </ul>
+          <p className="disclosure">
+            当サイトはアフィリエイトプログラムを利用しており、リンク経由の購入で報酬を受け取ることがあります。
+            報酬の有無は掲載順位に影響しません。並び順は価格差の大きさのみで決まります。
+          </p>
+        </div>
       </section>
     </main>
   )

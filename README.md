@@ -1,49 +1,69 @@
-# Buyback Price Alert
+# buyback-price-alert — BuybackAlert（buybackalert.jp）
 
-中古品・買取価格アラート
+同じJANコードの商品を扱う店舗の販売価格を集計し、最安値と中央値の差が大きい順に並べるサイト。
+本・DVD・CD・ゲーム・トレーディングカード・フィギュア・プレミアグッズを扱う。
 
-## Repository
+## この数字が何であって、何でないか
 
-Recommended repository name: `buyback-price-alert`
+**表示している「価格差」は、同じ商品を出している店舗間の販売価格の差。**
+買取価格でも、確定利益でもない。仕入れ候補を絞るための指標として扱うこと。
+UI・静的ページ・構造化データのすべてにこの旨を明記している。
 
-## Domain candidates
+含まれるもの、含まれないものは以下のとおり。
 
-Confirmed domain: `buybackalert.jp`
+| モール | 状態 | 理由 |
+| --- | --- | --- |
+| Yahoo!ショッピング | ○ 出品者ごとの実価格（新品・中古とも） | JANコードで全出品を取得できる |
+| 楽天ブックス | ○ 一部商品の価格 | 本・DVD・CD・ゲームのみ対応 |
+| Amazon | × | PA-APIの資格情報が無い。アソシエイト審査と売上実績が必要 |
+| 楽天市場 | × | 現在のアプリIDでは `IchibaItem/Search` が使えない。**新規アプリID登録で解決する** |
+| メルカリ | × | 任意商品の相場を取得する公開APIが存在しない |
+| ヤフオク | × | 一般向けAPIの提供状況を確認できていない |
+| 実店舗の買取業者 | × | 公開APIが無い |
 
-Other candidates:
+中古価格は Yahoo!ショッピングに出店している中古販売店の出品分。
+駿河屋・ブックオフ等のYahoo店は含まれるが、実店舗のみの業者は含まれない。
 
-- `buybackalert.jp`
-- `kaitoriwatch.jp`
-- `sellprice.jp`
-- `sateialert.jp`
+## なぜビルド時にデータを作るのか
 
-## Concept
+Yahoo!ショッピングAPIは **CORSヘッダを返さない**ため、静的サイトのブラウザから直接呼べない。
+楽天APIも `Referer` を登録URLで検証する。サーバを持たない構成では、ビルド時に取得して
+静的JSONにするのが唯一の方法になる。
 
-スマホ、ゲーム、フィギュア、ブランド品の買取価格変動を通知し、査定リードと買取送客へつなげる。
+副次的な効果として、全商品ページが静的HTMLになり検索エンジンに中身が見えるようになった。
+以前は全ページがJS描画で、配信HTMLが2KB弱の空の殻だった。
 
-## Technical Selection
-
-- Frontend: Vite + React 19
-- Styling: Plain CSS
-- Initial data: Static alert seed records in `src/App.jsx`
-- Local state: localStorage for MVP saved alerts and UGC requests
-- Notification integrations: LINE Messaging API, X API, transactional email provider, Slack Incoming Webhooks
-- Future data layer: Supabase or Cloudflare D1
-- SEO/AIO/LLMO: structured data, answer block, FAQ, sitemap, robots and `llms.txt`
-
-## Revenue Paths
-
-- 買取送客
-- 査定リード
-- EC affiliate
-- 有料ウォッチ
-- 広告
-
-## Commands
+## データの更新
 
 ```bash
-npm install
-npm run dev
-npm run lint
-npm run build
+YAHOO_CLIENT_ID=... RAKUTEN_APPLICATION_ID=... RAKUTEN_ACCESS_KEY=... RAKUTEN_AFFILIATE_ID=... npm run data:catalog
 ```
+
+ジャンルごとに実キーワードで検索してJANを集め、**JANごとに全出品店舗の価格を取得**して
+`src/data/catalog.json` を生成する。以下の条件を満たす商品だけを掲載する。
+
+- 出品店舗が3店舗以上（それ未満だと価格差を語れない）
+- 最安値と中央値の差が12%以上（それ未満だと仕入れ候補として意味が薄い）
+- JANコードを持つ（オリパ・福袋など突き合わせ不能な商品は除外）
+
+## バーコード読み取り
+
+`src/BarcodeScanner.jsx` が標準の `BarcodeDetector` を試し、無い環境では ZXing に切り替える。
+読み取ったJANはカタログ内を検索する。未収録の場合は各モールの検索結果への直リンクを出す
+（APIを持たないモールについても、ユーザーが自分で確認できるようにするため）。
+
+## ビルドとデプロイ
+
+```bash
+npm run dev
+npm run build    # Viteビルド + 商品ごと・ジャンルごとの静的ページ生成
+npm run lint
+```
+
+`npm run build` は `scripts/prerender.mjs` を続けて実行し、以下を `dist/` に書き出す。
+
+- `/item/{JAN}/` — 商品ごとの店舗別価格ページ（Product / AggregateOffer 構造化データ付き）
+- `/genre/{ジャンル}/` — ジャンルごとの価格差ランキング
+- `sitemap.xml` / `robots.txt`
+
+デプロイは `main` への push で GitHub Actions が Xserver へ rsync する。
